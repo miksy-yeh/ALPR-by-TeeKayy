@@ -1,0 +1,17 @@
+{
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "python.defaultInterpreterPath": "${workspaceFolder}\\SmartParking\\.venv313\\Scripts\\python.exe",
+    "python.terminal.activateEnvironment": false,
+    "terminal.integrated.cwd": "${workspaceFolder}\\SmartParking",
+    "terminal.integrated.profiles.windows": {
+        "SmartParking Python 3.13": {
+            "path": "${env:windir}\\System32\\cmd.exe",
+            "args": [
+                "/D",
+                "/K",
+                "call ..\\.vscode\\activate-smartparking.cmd"
+            ]
+        }
+    },
+    "terminal.integrated.defaultProfile.windows": "SmartParking Python 3.13"
+}

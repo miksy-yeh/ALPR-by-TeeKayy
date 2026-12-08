@@ -1,0 +1,6 @@
+opencv-python-headless>=4.8,<5
+easyocr
+pyserial
+paho-mqtt
+python-dotenv
+pillow
