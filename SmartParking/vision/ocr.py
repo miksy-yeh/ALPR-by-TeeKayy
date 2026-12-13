@@ -78,7 +78,7 @@ class PlateOCR:
         if self._uses_default_reader and hasattr(plate_image, "dtype"):
             import cv2
 
-            height, width = plate_image.shape[:2]
+            height = plate_image.shape[0]
             if height < 180:
                 images.append(
                     cv2.resize(

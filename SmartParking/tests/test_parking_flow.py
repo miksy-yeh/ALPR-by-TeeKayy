@@ -1,17 +1,12 @@
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from core.parking_flow import ParkingFlow
-from core.ticket_registry import TicketRegistry
 
 
 class ParkingFlowTests(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.registry = TicketRegistry(Path(self.temp_dir.name) / "tickets.sqlite3")
         self.entry_camera = Mock()
         self.entry_camera.read.return_value = "entry-frame"
         self.exit_camera = Mock()
@@ -27,7 +22,6 @@ class ParkingFlowTests(unittest.TestCase):
         )
         self.publish = Mock()
         self.flow = ParkingFlow(
-            registry=self.registry,
             detector=self.detector,
             ocr=self.ocr,
             entry_camera=self.entry_camera,
@@ -35,15 +29,12 @@ class ParkingFlowTests(unittest.TestCase):
             publish=self.publish,
             entry_topic="parking/entry",
             exit_topic="parking/exit",
-            select_ticket_type=lambda: "month",
             image_encoder=lambda _image: "data:image/jpeg;base64,dGVzdA==",
         )
 
-    def tearDown(self):
-        self.temp_dir.cleanup()
-
-    def test_entry_publishes_plate_and_rfid_and_records_ticket_type(self):
-        payload = self.flow.process_entry("04a1b2c3")
+    def test_entry_publishes_plate_and_rfid_without_prompting_for_ticket_type(self):
+        with self.assertLogs("core.parking_flow", level="INFO") as logs:
+            payload = self.flow.process_entry("04a1b2c3")
 
         self.assertEqual(
             payload,
@@ -60,12 +51,20 @@ class ParkingFlowTests(unittest.TestCase):
             "parking/entry",
             '{"plate": "30A12345", "rfid": "04A1B2C3", "plate_image": "data:image/jpeg;base64,dGVzdA=="}',
         )
-        ticket = self.registry.find_by_rfid("04A1B2C3")
-        self.assertEqual(ticket.ticket_type, "month")
+        self.assertTrue(
+            any("Đã chụp ảnh và nhận diện được biển số: 30A12345" in line
+                for line in logs.output)
+        )
+        self.assertTrue(
+            any(
+                "Đã gửi gói MQTT lên broker" in line
+                and "UID=04A1B2C3" in line
+                and "biển số=30A12345" in line
+                for line in logs.output
+            )
+        )
 
-    def test_month_exit_publishes_plate_and_closes_ticket(self):
-        self.registry.register("04A1B2C3", "30A12345", "month")
-
+    def test_exit_publishes_plate_and_rfid_without_local_ticket_state(self):
         payload = self.flow.process_exit("04A1B2C3")
 
         self.assertEqual(
@@ -83,27 +82,13 @@ class ParkingFlowTests(unittest.TestCase):
             "parking/exit",
             '{"plate": "30A12345", "rfid": "04A1B2C3", "plate_image": "data:image/jpeg;base64,dGVzdA=="}',
         )
-        self.assertIsNone(self.registry.find_by_rfid("04A1B2C3"))
+        self.ocr.read.assert_called_once_with("plate-crop")
 
-    def test_day_exit_publishes_rfid_and_cropped_plate_image(self):
-        self.registry.register("04A1B2C3", "30A12345", "day")
+    def test_repeated_rfid_is_forwarded_to_backend(self):
+        self.flow.process_entry("04A1B2C3")
+        self.flow.process_entry("04A1B2C3")
 
-        payload = self.flow.process_exit("04A1B2C3")
-
-        self.assertEqual(
-            payload,
-            {
-                "rfid": "04A1B2C3",
-                "plate_image": "data:image/jpeg;base64,dGVzdA==",
-            },
-        )
-        self.publish.assert_called_once_with(
-            "parking/exit",
-            '{"rfid": "04A1B2C3", "plate_image": "data:image/jpeg;base64,dGVzdA=="}',
-        )
-        self.exit_camera.read.assert_called_once_with()
-        self.detector.detect.assert_called_once_with("exit-frame")
-        self.ocr.read.assert_not_called()
+        self.assertEqual(self.publish.call_count, 2)
 
     def test_unrecognized_plate_does_not_publish_entry(self):
         self.ocr.read.return_value = SimpleNamespace(
@@ -115,7 +100,6 @@ class ParkingFlowTests(unittest.TestCase):
             self.flow.process_entry("04A1B2C3")
 
         self.publish.assert_not_called()
-        self.assertIsNone(self.registry.find_by_rfid("04A1B2C3"))
 
     def test_jpeg_crop_is_encoded_as_a_data_uri(self):
         image_buffer = Mock()
@@ -130,24 +114,13 @@ class ParkingFlowTests(unittest.TestCase):
         self.assertEqual(image_data, "data:image/jpeg;base64,anBlZw==")
         cv2_module.imencode.assert_called_once_with(".jpg", "cropped-plate")
 
-    def test_failed_entry_publish_does_not_create_active_ticket(self):
+    def test_failed_entry_publish_raises_error(self):
         self.publish.side_effect = TimeoutError("broker unavailable")
 
         with self.assertRaisesRegex(TimeoutError, "broker unavailable"):
             self.flow.process_entry("04A1B2C3")
 
-        self.assertIsNone(self.registry.find_by_rfid("04A1B2C3"))
-
-    def test_duplicate_entry_is_rejected_before_ticket_selection(self):
-        self.registry.register("04A1B2C3", "30A12345", "day")
-        select_ticket_type = Mock(return_value="month")
-        self.flow.select_ticket_type = select_ticket_type
-
-        with self.assertRaisesRegex(ValueError, "đã có vé"):
-            self.flow.process_entry("04A1B2C3")
-
-        select_ticket_type.assert_not_called()
-        self.publish.assert_not_called()
+        self.publish.assert_called_once()
 
 
 if __name__ == "__main__":

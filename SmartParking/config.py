@@ -53,7 +53,6 @@ class Settings:
     mqtt_exit_topic: str
     mqtt_device_entry_topic: str
     mqtt_device_exit_topic: str
-    ticket_database_path: Path
 
 
 def load_config() -> Settings:
@@ -104,8 +103,4 @@ def load_config() -> Settings:
             "",
         ).strip()
         or "parking/exit/rfid",
-        ticket_database_path=(
-            _optional_path("TICKET_DATABASE_PATH")
-            or Path("data/tickets.sqlite3")
-        ),
     )

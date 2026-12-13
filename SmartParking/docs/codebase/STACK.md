@@ -19,7 +19,6 @@
 | python-dotenv | Unpinned | Load `.env` configuration | `SmartParking/requirements.txt`, `SmartParking/config.py` |
 | Pillow | Unpinned | Render camera preview frames in Tkinter | `SmartParking/requirements.txt`, `SmartParking/vision/camera_preview.py` |
 | pyserial | Unpinned | Listed as a dependency; the active `main.py` flow does not use a serial RFID reader | `SmartParking/requirements.txt`, `SmartParking/main.py`, `SmartParking/.env.example` |
-| SQLite | Python standard library | Store active parking tickets | `SmartParking/core/ticket_registry.py` |
 | Darknet YOLOv3-tiny | Model files are stored in the repository; Python package version not applicable | Detect and crop license-plate regions through OpenCV DNN | `SmartParking/models/README.md`, `SmartParking/vision/license_plate.py` |
 
 ## 3) Development Toolchain
@@ -46,7 +45,7 @@ python -m vision.run_image --image "samples/0207_07240_b.jpg"
 ## 5) Environment and Config
 
 - Configuration is loaded from process environment variables and `.env` by `config.load_config()`.
-- `.env.example` documents the camera sources, YOLO model/config paths, MQTT broker/topics, and SQLite path.
+- `.env.example` documents the camera sources, YOLO model/config paths, and MQTT broker/topics.
 - `main.py` requires distinct entry/exit camera sources, a YOLO model, and configured MQTT topics. The Darknet `.weights` model also requires its `.cfg`.
 - The default broker is `192.168.1.13:1883`; MQTT TLS defaults to disabled. These are configuration defaults, not proof of deployment settings.
 - `.env` is listed in `.gitignore`; use `.env.example` as the non-secret configuration template.

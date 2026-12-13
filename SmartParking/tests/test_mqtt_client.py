@@ -78,16 +78,18 @@ class MqttBridgeTests(unittest.TestCase):
         )
 
     def test_incoming_uid_is_normalized_and_queued_with_gate_role(self):
-        self.client.on_message(
-            self.client,
-            None,
-            SimpleNamespace(
-                topic="parking/entry/rfid",
-                payload=b" 04a1b2c3\r\n",
-            ),
-        )
+        with self.assertLogs("communication.mqtt_client", level="INFO") as logs:
+            self.client.on_message(
+                self.client,
+                None,
+                SimpleNamespace(
+                    topic="parking/entry/rfid",
+                    payload=b" 04a1b2c3\r\n",
+                ),
+            )
 
         self.assertEqual(self.events.get_nowait(), ("entry", "04A1B2C3"))
+        self.assertIn("Đã nhận UID 04A1B2C3", logs.output[0])
 
     def test_exit_esp_topic_is_queued_as_exit(self):
         self.client.on_message(

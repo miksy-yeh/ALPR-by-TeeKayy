@@ -13,7 +13,7 @@ Module Python nhận dạng phương tiện và chuyển tiếp sự kiện đ�
   ký tự phổ biến, thử cả ảnh crop gốc và ảnh phóng đại, và giới hạn tối đa 6 chữ
   số sau chữ cái. Việc khớp định dạng không xác nhận biển số đúng thực tế.
 - Đã tích hợp MQTT cho hai ESP đọc RFID, chụp ảnh/nhận diện biển số theo sự
-  kiện, lưu vé đang hoạt động bằng SQLite và publish payload JSON cho website.
+  kiện và publish payload JSON ghép UID với biển số cho website/backend.
 - Khi chạy `main.py`, hai cửa sổ camera vào/ra hiển thị trực tiếp; sự kiện RFID
   gửi ảnh crop biển số dạng JPEG data URI trong trường `plate_image`.
 
@@ -127,33 +127,19 @@ Hai ESP32 kết nối trực tiếp broker MQTT và publish UID dạng text UTF-
 | ESP cổng vào | `parking/entry/rfid` | `parking/entry` |
 | ESP cổng ra | `parking/exit/rfid` | `parking/exit` |
 
-Khi xe vào, ứng dụng chụp frame từ camera vào, chạy YOLO/OCR, hỏi nhân viên loại
-vé `day` hoặc `month`, ghi RFID/biển số/loại vé vào `TICKET_DATABASE_PATH` (mặc định
-`data/tickets.sqlite3`) và gửi:
+Khi có UID ở cổng vào hoặc ra, ứng dụng chụp frame từ camera tương ứng, chạy
+YOLO/OCR và gửi UID đã ghép với biển số lên topic backend tương ứng:
 
 ```json
 {"plate":"30A12345","rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
 ```
 
 `plate_image` là ảnh JPEG đã cắt theo vùng biển số do YOLO phát hiện, được mã
-hóa Base64 dạng data URI để website giải mã/hiển thị trực tiếp. Khi xe ra, ứng
-dụng tra loại vé theo UID đã lưu và gửi:
-
-```json
-{"rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
-```
-
-cho vé ngày (ảnh được phát hiện từ camera ra), hoặc:
-
-```json
-{"plate":"30A12345","rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
-```
-
-cho vé tháng. Với vé tháng, camera ra chụp/nhận diện biển số tại thời điểm quét;
-vé ngày cũng cần phát hiện được vùng biển số để đính kèm ảnh. Vé bị đóng sau khi
-publish thành công. Nếu không nhận diện được biển số (vé tháng), không phát hiện
-được vùng cắt, vé không tồn tại hoặc publish lỗi, ứng dụng ghi lỗi và không giả
-lập thành công.
+hóa Base64 dạng data URI để website giải mã/hiển thị trực tiếp. Cả hai cổng đều
+gửi đủ `plate`, `rfid` và `plate_image`; ứng dụng không hỏi loại vé, lưu trạng
+thái vé hoặc từ chối UID dựa trên trạng thái cục bộ. Việc xử lý vé thuộc backend.
+Nếu không nhận diện được biển số, không phát hiện được vùng cắt hoặc publish lỗi,
+ứng dụng ghi lỗi và không giả lập thành công.
 
 Đặt `CAMERA_ENTRY_SOURCE`, `CAMERA_EXIT_SOURCE`, `YOLO_MODEL_PATH` và
 `YOLO_CONFIG_PATH` trong `.env`, sau đó chạy từ thư mục dự án:
@@ -224,7 +210,6 @@ SmartParking/
 │   └── run_image.py
 ├── core/
 │   ├── parking_flow.py
-│   ├── ticket_registry.py
 │   └── __init__.py
 ├── communication/
 │   ├── mqtt_client.py

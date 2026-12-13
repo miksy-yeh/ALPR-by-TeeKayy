@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Files | Lowercase `snake_case` | `parking_flow.py`, `mqtt_client.py` | `SmartParking/core/`, `SmartParking/communication/` |
 | Functions/methods | `snake_case`; private helpers begin with `_` | `process_entry`, `_capture_plate` | `SmartParking/core/parking_flow.py` |
-| Types/classes | `PascalCase` | `ParkingFlow`, `TicketRegistry`, `PlateDetection` | `SmartParking/core/`, `SmartParking/vision/` |
+| Types/classes | `PascalCase` | `ParkingFlow`, `PlateOCR`, `PlateDetection` | `SmartParking/core/`, `SmartParking/vision/` |
 | Constants/env vars | Constants and environment keys use uppercase with underscores | `MQTT_TLS`, `WIFI_RETRY_INTERVAL_MS` | `SmartParking/config.py`, `SmartParking/.env.example`, firmware sketch |
 
 ## 2) Formatting and Linting
@@ -19,7 +19,7 @@
 ## 3) Import and Module Conventions
 
 - Standard-library imports precede third-party imports, followed by project-local imports in the inspected modules.
-- Modules use direct absolute imports from the project package root, e.g. `from core.ticket_registry import TicketRegistry`.
+- Modules use direct absolute imports from the project package root, e.g. `from core.parking_flow import ParkingFlow`.
 - No wildcard imports or alias/barrel-export policy is evident in the runtime modules.
 
 ## 4) Error and Logging Conventions

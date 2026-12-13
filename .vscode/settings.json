@@ -13,5 +13,6 @@
             ]
         }
     },
-    "terminal.integrated.defaultProfile.windows": "SmartParking Python 3.13"
+    "terminal.integrated.defaultProfile.windows": "SmartParking Python 3.13",
+    "python.terminal.useEnvFile": true
 }

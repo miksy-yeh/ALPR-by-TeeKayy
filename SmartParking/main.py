@@ -7,19 +7,10 @@ from threading import Event, Thread
 from communication.mqtt_client import MqttBridge
 from config import load_config
 from core.parking_flow import ParkingFlow
-from core.ticket_registry import TicketRegistry
 from vision.camera import Camera
 from vision.camera_preview import show_camera_previews
 from vision.license_plate import LicensePlateDetector
 from vision.ocr import PlateOCR
-
-
-def _select_ticket_type() -> str:
-    while True:
-        choice = input("Chọn loại vé [day/month]: ").strip().lower()
-        if choice in {"day", "month"}:
-            return choice
-        print("Loại vé không hợp lệ; nhập day hoặc month.")
 
 
 def _process_rfid_events(
@@ -108,7 +99,6 @@ def main() -> int:
             events=events,
         )
         flow = ParkingFlow(
-            registry=TicketRegistry(settings.ticket_database_path),
             detector=detector,
             ocr=ocr,
             entry_camera=entry_camera,
@@ -116,7 +106,6 @@ def main() -> int:
             publish=bridge.publish,
             entry_topic=settings.mqtt_entry_topic,
             exit_topic=settings.mqtt_exit_topic,
-            select_ticket_type=_select_ticket_type,
         )
         bridge.start()
         event_worker = Thread(

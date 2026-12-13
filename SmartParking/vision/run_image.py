@@ -2,7 +2,6 @@
 
 import argparse
 import json
-from pathlib import Path
 
 from config import load_config
 from vision.license_plate import LicensePlateDetector

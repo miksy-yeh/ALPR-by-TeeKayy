@@ -38,10 +38,10 @@
 Thiết kế tổng thể hướng tới tự động hóa việc kiểm soát xe ra/vào một bãi đỗ nhỏ và giám sát an toàn cháy nổ trong bãi. Trạng thái giữa thiết kế và repo hiện tại:
 
 - **RFID, camera và nhận diện biển số — [ĐÃ CÓ TRONG REPO]**: app nhận UID từ MQTT, đọc camera theo làn, phát hiện/OCR biển số và gửi sự kiện JSON lên backend. ESP32 mẫu hiện chỉ publish UID.
-- **Quyết định loại vé — [CHỜ NHÓM WEB]**: trách nhiệm nghiệp vụ thuộc website/backend. Repo hiện tại vẫn hỏi nhân viên `day/month` để ghi loại vé vào SQLite cục bộ; giá trị này không được gửi trong payload. Đây là hành vi tạm thời của repo, chưa phải luồng phân loại của website.
-- **Trùng RFID/biển số — một phần [ĐÃ CÓ TRONG REPO]**: app từ chối RFID hoặc biển số đã có vé đang hoạt động khi xe vào và tra vé theo RFID khi xe ra. App chưa so sánh biển số nhận diện lúc ra với biển số đã lưu.
+- **Quyết định loại vé — [CHỜ NHÓM WEB]**: trách nhiệm nghiệp vụ thuộc website/backend. App Python chỉ gửi UID, biển số và ảnh crop lên backend; không phân loại vé hay lưu trạng thái vé cục bộ.
+- **Trùng RFID/biển số — [CHỜ BACKEND]**: app không từ chối UID/biển số dựa trên trạng thái cục bộ; backend chịu trách nhiệm kiểm tra theo nghiệp vụ.
 - **Giám sát 5 ô đỗ và cảnh báo gas/lửa — [CHƯA CÓ TRONG REPO]**: đây là chức năng dự kiến của ESP32 trong các mục nguyên lý hoạt động; sketch đi kèm repo chưa triển khai các cảm biến/barrier này.
-- **Lưu dữ liệu — một phần [ĐÃ CÓ TRONG REPO]**: SQLite hiện lưu vé đang hoạt động, không phải lịch sử đầy đủ. App gửi biển số, RFID và ảnh crop lên backend.
+- **Lưu dữ liệu — [BACKEND]**: app gửi biển số, RFID và ảnh crop lên backend; việc lưu vé và lịch sử thuộc backend.
 
 ---
 
@@ -56,7 +56,7 @@ Sơ đồ dưới đây thể hiện kiến trúc tích hợp mục tiêu; khôn
  │ NODE 1 – LÀN VÀO (ESP32) │ ── UID (text) ──────► │ APP PYTHON SmartParking      │
  │ RC522#1, LCD1, Servo1    │  parking/entry/rfid   │ - 2 camera (vào/ra)          │
  │ IR1..IR5 ô đỗ, IR6 làn   │                       │ - YOLOv3-tiny + EasyOCR      │
- └──────────▲───────▲───────┘                       │ - SQLite vé đang hoạt động   │
+ └──────────▲───────▲───────┘                       │ - Ghép UID + biển số         │
             │       │ lệnh điều khiển (JSON)        └──────────────┬───────────────┘
             │       │ parking/node1/control                         │ JSON {plate, rfid,
             │       │                                               │ plate_image,...}
@@ -78,7 +78,7 @@ Sơ đồ dưới đây thể hiện kiến trúc tích hợp mục tiêu; khôn
 |---|---|---|
 | **Node 1** | Có xe ở cổng chưa, bãi còn chỗ không (IR1–IR5), xe đã qua barrier chưa, có tín hiệu khẩn cấp không | Đọc thẻ, gửi UID, chờ lệnh, đóng/mở Servo1, LCD1, báo trạng thái ô đỗ |
 | **Node 2** | Có xe ở cổng chưa, **có cháy/rò gas không (tự quyết, không cần mạng)** | Đọc thẻ, gửi UID, chờ lệnh, Servo2, LCD2, phát tín hiệu khẩn cấp |
-| **App Python SmartParking** | Kiểm tra trùng RFID/biển lúc vào; tra vé theo RFID lúc ra | Chụp ảnh, nhận diện biển số, publish JSON và duy trì danh sách vé đang hoạt động cục bộ. Hiện tại còn hỏi nhân viên `day/month` như giải pháp tạm; chưa đối chiếu biển số lúc ra |
+| **App Python SmartParking** | Nhận UID, chụp ảnh và nhận diện biển số theo làn | Publish JSON gồm UID, biển số và ảnh crop; không phân loại vé hoặc duy trì trạng thái vé cục bộ |
 | **Website/backend** | **Phân loại vé và ra quyết định nghiệp vụ** cho phép/từ chối, phí gửi xe (nếu có) | Nhận JSON từ app; theo thiết kế, publish lệnh điều khiển xuống ESP32 và hiển thị cho quản lý |
 
 > **Trạng thái tích hợp:** app hiện chưa subscribe topic điều khiển và chưa nhận kết quả `allow/deny`; sketch ESP32 trong repo cũng chưa subscribe lệnh. Vì vậy nhánh website → ESP32 trong sơ đồ chưa chạy end-to-end với code hiện có. Xem mục 15.
@@ -103,10 +103,7 @@ Xe   Node1(ESP32)          Broker         App Python               Website
  │  publish "04A1B2C3" ──► parking/entry/rfid ──► nhận UID
  │  LCD "DANG KIEM TRA"                          chụp camera vào
  │                                                YOLO + OCR → "30A12345"
- │                                                kiểm tra trùng RFID/biển
- │                                                hỏi nhân viên day/month (tạm thời)
  │                                                publish JSON ──► parking/entry ──► nhận sự kiện
- │                                                ghi vé SQLite sau publish thành công
  │                          parking/node1/control ◄─────────────────────────── theo thiết kế mục tiêu
  │  so khớp rfid đang chờ
  │  mở Servo1, LCD "MOI XE VAO"
@@ -118,7 +115,7 @@ Xe   Node1(ESP32)          Broker         App Python               Website
 > Trong repo hiện tại, app publish sự kiện vào `parking/entry` nhưng không chờ website trả lệnh. Sketch ESP32 mẫu chưa subscribe `parking/node1/control`; do đó đoạn chờ `allow/deny`, mở barrier theo kết quả website và publish event là luồng dự kiến cho firmware, chưa phải tích hợp đang chạy.
 
 ### 3.2. Xe ra (tiêu chuẩn)
-Theo thiết kế ESP, dùng IR7 và topic `parking/exit/rfid`. Trong repo hiện tại, app tra vé theo RFID; vé ngày chỉ phát hiện/cắt vùng biển số để đính kèm ảnh, vé tháng chạy OCR và gửi biển số nhận diện. App **chưa so sánh** biển số lúc ra với biển số đã lưu. App publish sự kiện lên `parking/exit`, sau đó xóa vé đang hoạt động nếu publish thành công; app chưa chờ `allow/deny` từ website. Website phân loại vé/quyết định nghiệp vụ theo phạm vi đã thống nhất; giao tiếp điều khiển ngược xuống ESP là phần tích hợp dự kiến.
+Theo thiết kế ESP, dùng IR7 và topic `parking/exit/rfid`. App chụp ảnh từ camera ra, nhận diện biển số và publish JSON gồm UID, biển số cùng ảnh crop lên `parking/exit`. App không tra vé hoặc đối chiếu trạng thái cục bộ; việc phân loại vé và quyết định nghiệp vụ thuộc website/backend. App chưa chờ `allow/deny` từ website; giao tiếp điều khiển ngược xuống ESP là phần tích hợp dự kiến.
 
 ### 3.3. Từ chối
 Trong repo hiện tại, lỗi camera/nhận diện, RFID hoặc vé được raise và ghi log ở worker; app **không publish mã lỗi** lên website và chưa nhận lệnh `deny`. Danh sách `reason` ở mục 11 là hợp đồng dự kiến cho lệnh website gửi ESP, không phải payload lỗi mà app đang phát. Nếu cần website quyết định từ chối dựa trên lỗi của app, phải bổ sung thông điệp lỗi riêng trong một thay đổi repo sau này **[CẦN SỬA REPO]**.
@@ -402,17 +399,17 @@ Theo thiết kế ESP, Node 1 subscribe `parking/node1/control` và `parking/ala
 - Không có `rfid` → lệnh thủ công.
 - `plate`, `ticket_type`, `fee` là tuỳ chọn (chỉ để hiển thị).
 - Các lệnh trên là hợp đồng cho firmware/backend dự kiến; app Python và sketch ESP32 đi kèm hiện chưa trao đổi các lệnh này.
-- Việc phân loại `day/month` thuộc website/backend. Payload app hiện có không chứa `ticket_type`; app tạm thời hỏi nhân viên để lưu loại vé nội bộ, chưa chuyển kết quả đó cho backend.
+- Việc phân loại `day/month` thuộc website/backend. App Python không hỏi nhân viên hoặc lưu loại vé nội bộ; backend xử lý dữ liệu sau khi nhận sự kiện.
 
 Mã `reason` website có thể gửi cho ESP (ESP dự kiến hiển thị theo mục 13):
 
 | reason | Làn | Ý nghĩa |
 |---|---|---|
 | `NO_PLATE` | vào/ra | Không phát hiện hoặc không đọc được biển số; app hiện log lỗi, chưa gửi mã này |
-| `RFID_INSIDE` | vào | Thẻ đang có vé mở (chưa ra); app hiện từ chối lượt vào và log lỗi |
-| `PLATE_INSIDE` | vào | Biển số đang có vé mở; app hiện từ chối lượt vào và log lỗi |
-| `NO_TICKET` | ra | Thẻ không có vé đang hoạt động; app hiện log lỗi |
-| `PLATE_MISMATCH` | ra | Biển lúc ra khác biển lúc vào; chưa được app kiểm tra |
+| `RFID_INSIDE` | vào | Thẻ đang có vé mở (chưa ra); backend kiểm tra |
+| `PLATE_INSIDE` | vào | Biển số đang có vé mở; backend kiểm tra |
+| `NO_TICKET` | ra | Thẻ không có vé đang hoạt động; backend kiểm tra |
+| `PLATE_MISMATCH` | ra | Biển lúc ra khác biển lúc vào; backend kiểm tra |
 | `FULL` | vào | Website xác định bãi đầy; chưa có topic/luồng nhận quyết định này trong app |
 | `EMERGENCY` | vào | Đang khẩn cấp; xử lý theo thiết kế ESP |
 | `SYSTEM_ERROR` | vào/ra | Lỗi camera, publish, CSDL…; app hiện log lỗi, chưa gửi mã này |
@@ -454,17 +451,12 @@ Xe vào (`parking/entry`):
 {"plate":"30A12345","rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
 ```
 
-Xe ra vé ngày (`parking/exit`):
-```json
-{"rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
-```
-
-Xe ra vé tháng (`parking/exit`):
+Xe ra (`parking/exit`):
 ```json
 {"plate":"30A12345","rfid":"04A1B2C3","plate_image":"data:image/jpeg;base64,..."}
 ```
 
-App publish với QoS 1, không retained. Khi publish lượt vào thành công, app ghi vé active vào SQLite; khi publish lượt ra thành công, app xóa vé active. Đây là trạng thái cục bộ hiện tại, không phải phản hồi `allow/deny` từ website.
+App publish với QoS 1, không retained. App không lưu trạng thái vé cục bộ; website/backend chịu trách nhiệm phân loại, kiểm tra và lưu dữ liệu.
 
 ---
 
@@ -581,18 +573,18 @@ Mục này ghi nhận trạng thái của repository tại thời điểm đối
 |---|---|---|
 | Nhận UID từ ESP | `MqttBridge` subscribe `parking/entry/rfid` và `parking/exit/rfid`; decode UTF-8, trim, uppercase rồi đưa `(role, rfid)` vào queue | ESP publish UID text thuần, không JSON |
 | Sketch ESP32 đi kèm | `hardware/esp32_rfid_mqtt/esp32_rfid_mqtt.ino` đọc RC522 và publish một topic cấu hình được; client ID tạo từ MAC; chưa subscribe MQTT hay điều khiển barrier/cảm biến | Hai node có thể cấu hình topic UID riêng; các chức năng barrier/sensor/control trong mục 9–10 là thiết kế firmware, chưa có trong sketch mẫu |
-| Xử lý xe vào | Camera vào → YOLO crop → OCR theo định dạng → kiểm tra RFID/biển số trùng → hỏi nhân viên `day/month` tạm thời → publish JSON → ghi vé active sau publish thành công | Backend là nơi chịu trách nhiệm phân loại vé. Payload hiện chưa gửi `ticket_type`; việc chuyển phần hỏi loại vé sang backend chưa được thực hiện |
-| Xử lý xe ra | Tra vé theo RFID; vé ngày gửi RFID + ảnh crop, vé tháng gửi thêm biển số OCR; xóa vé active sau publish thành công | App chưa so sánh biển số ra với biển số đã lưu; không được mô tả là đã thực hiện đối chiếu biển số |
+| Xử lý xe vào | Camera vào → YOLO crop → OCR theo định dạng → publish JSON gồm UID, biển số và ảnh crop | Backend chịu trách nhiệm kiểm tra trùng và phân loại vé |
+| Xử lý xe ra | Camera ra → YOLO crop → OCR theo định dạng → publish JSON gồm UID, biển số và ảnh crop | Backend chịu trách nhiệm tra vé và quyết định nghiệp vụ |
 | Quyết định mở/đóng barrier | App không subscribe topic control và không phát `allow/deny`; sketch mẫu cũng không nhận lệnh | `parking/node1/control` và `parking/node2/control` là giao diện dự kiến để website/backend trả lệnh cho firmware |
-| Lưu trữ | SQLite giữ các vé đang hoạt động với RFID/biển số duy nhất; vé bị xóa khi lượt ra publish thành công | Chưa có lịch sử lượt vào/ra riêng trong SQLite |
+| Lưu trữ | App Python không lưu trạng thái vé cục bộ | Backend chịu trách nhiệm lưu vé và lịch sử |
 | Ảnh | App gửi crop biển số JPEG dạng data URI trong `plate_image` | Website/backend nhận ảnh qua JSON trên `parking/entry`/`parking/exit`; ESP không cần nhận payload ảnh |
 
 **Kết luận đối chiếu**
 
 1. Hai topic UID ESP → Python và hai topic JSON Python → website đã khớp với repo.
 2. Luồng website → ESP, các topic telemetry/safety/alarm/slots/event, điều khiển barrier và cảm biến mới là thiết kế trong tài liệu; chúng chưa được triển khai trong sketch mẫu.
-3. Website/backend chịu trách nhiệm phân loại loại vé. Repo hiện còn prompt tương tác để lưu `ticket_type` cục bộ; đây là khác biệt tạm thời được ghi nhận, không đổi trong lần cập nhật tài liệu này.
-4. App hiện không xác minh biển số lúc ra với biển số lúc vào và không lưu lịch sử đầy đủ. Các nội dung trong tài liệu không được hiểu là những khả năng đã có sẵn trong repo.
+3. Website/backend chịu trách nhiệm phân loại loại vé và kiểm tra trạng thái xe; app Python không giữ bản ghi vé cục bộ.
+4. App gửi biển số nhận diện tại cả cổng vào và cổng ra; việc đối chiếu và lưu lịch sử thuộc backend.
 
 ---
 

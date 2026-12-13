@@ -120,3 +120,4 @@ class MqttBridge:
             logger.error("Nhận UID rỗng trên topic %s.", message.topic)
             return
         self.events.put((role, rfid))
+        logger.info("Đã nhận UID %s từ ESP32 tại cổng %s.", rfid, role)
